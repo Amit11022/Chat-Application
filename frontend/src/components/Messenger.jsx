@@ -17,6 +17,7 @@ import { userLogout } from '../store/actions/authAction';
 import {
   getFriends,
   getMessages,
+  getOlderMessages,
   sendMessage,
   markMessageDelivered,
   markMessagesSeen,
@@ -25,7 +26,9 @@ import {
   clearMessengerError,
   receiveSocketMessage,
   updateMessageStatus,
+  markConversationDelivered,
   markConversationSeen,
+  addFriend,
 } from '../store/reducers/messengerReducer';
 import socket from '../socket/socket';
 import { getImageUrl } from '../utils/auth';
@@ -47,8 +50,10 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
   const {
     friends,
     messages,
+    hasMore,
     loadingFriends,
     loadingMessages,
+    loadingOlder,
     sendingMessage,
     error,
   } = useSelector((state) => state.messenger);
@@ -159,6 +164,17 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
       );
     };
 
+    const handleMessagesDelivered = ({ receiverId } = {}) => {
+      if (!receiverId) return;
+      dispatch(
+        markConversationDelivered({
+          receiverId,
+          myId: myInfo.id,
+          activeFriendId: currentFriendRef.current?._id,
+        })
+      );
+    };
+
     const handleSeenSuccess = (payload) => {
       if (!payload) return;
       if (payload.messageId) {
@@ -181,6 +197,11 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
       }
     };
 
+    const handleNewUser = (user) => {
+      if (!user?._id) return;
+      dispatch(addFriend({ user, myId: myInfo.id }));
+    };
+
     const handleTypingGet = ({ senderId } = {}) => {
       if (!senderId) return;
       setTypingUsers((prev) => ({ ...prev, [senderId]: true }));
@@ -196,11 +217,28 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
       });
     };
 
+    const handleConnectError = async (err) => {
+      const message = err?.message || '';
+      const isAuthError =
+        err?.data?.code === 'AUTH_ERROR' ||
+        /auth|token|cookie|session/i.test(message);
+
+      if (isAuthError) {
+        socket.disconnect();
+        toast.error('Session expired. Please log in again.');
+        await dispatch(userLogout(myInfo?.id));
+        navigate('/login', { replace: true });
+      }
+    };
+
     socket.on('connect', handleConnect);
+    socket.on('connect_error', handleConnectError);
     socket.on('getUser', handleGetUser);
     socket.on('getMessage', handleGetMessage);
     socket.on('messageDeliveredResponse', handleDeliveredResponse);
+    socket.on('messagesDelivered', handleMessagesDelivered);
     socket.on('seenSuccess', handleSeenSuccess);
+    socket.on('newUser', handleNewUser);
     socket.on('typingGet', handleTypingGet);
     socket.on('stopTypingGet', handleStopTypingGet);
 
@@ -212,15 +250,18 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
 
     return () => {
       socket.off('connect', handleConnect);
+      socket.off('connect_error', handleConnectError);
       socket.off('getUser', handleGetUser);
       socket.off('getMessage', handleGetMessage);
       socket.off('messageDeliveredResponse', handleDeliveredResponse);
+      socket.off('messagesDelivered', handleMessagesDelivered);
       socket.off('seenSuccess', handleSeenSuccess);
+      socket.off('newUser', handleNewUser);
       socket.off('typingGet', handleTypingGet);
       socket.off('stopTypingGet', handleStopTypingGet);
       socket.disconnect();
     };
-  }, [myInfo?.id, myInfo?.userName, myInfo?.email, myInfo?.image, dispatch]);
+  }, [myInfo?.id, myInfo?.userName, myInfo?.email, myInfo?.image, dispatch, navigate]);
 
   // Surface API errors via toast
   useEffect(() => {
@@ -259,14 +300,16 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
     }
   }, [messages, currentFriend?._id, myInfo?.id, loadingMessages, dispatch]);
 
-  // Auto-scroll to the latest message or typing indicator
+  // Auto-scroll ONLY when switching chats, a new message arrives at the bottom, or typing starts.
+  // Prepending older messages on scroll-up does not change lastMessageId.
   const isCurrentFriendTyping = Boolean(
     currentFriend?._id && typingUsers[currentFriend._id]
   );
+  const lastMessageId = messages.length > 0 ? messages[messages.length - 1]._id : null;
 
   useEffect(() => {
     scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, currentFriend?._id, isCurrentFriendTyping]);
+  }, [lastMessageId, currentFriend?._id, isCurrentFriendTyping]);
 
   // Map online user IDs for fast green-dot checks
   const onlineIds = useMemo(() => {
@@ -297,7 +340,27 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
     }
     setCurrentFriend(friend);
     setMobileChatOpen(true);
+
+    // Immediately reset unread badge and notify sender if this chat had unread messages
+    if ((friend.unreadCount || 0) > 0 && myInfo?.id) {
+      dispatch(
+        markConversationSeen({
+          friendId: friend._id,
+          senderId: friend._id,
+          activeFriendId: friend._id,
+        })
+      );
+      markMessagesSeen({ friendId: friend._id });
+      socket.emit('seen', { senderId: friend._id, receiverId: myInfo.id });
+    }
   };
+
+  const handleLoadOlder = useCallback(() => {
+    const friendId = currentFriendRef.current?._id;
+    const oldestId = messages[0]?._id;
+    if (!friendId || !oldestId || loadingOlder || !hasMore) return;
+    dispatch(getOlderMessages(friendId, oldestId));
+  }, [messages, loadingOlder, hasMore, dispatch]);
 
   const handleSendMessage = async ({ text, imageFile }) => {
     if (!currentFriend) return;
@@ -441,6 +504,9 @@ const Messenger = ({ theme = 'light', onToggleTheme }) => {
         myInfo={myInfo}
         scrollRef={scrollRef}
         loadingMessages={loadingMessages}
+        loadingOlder={loadingOlder}
+        hasMore={hasMore}
+        onLoadOlder={handleLoadOlder}
         sendingMessage={sendingMessage}
         theme={theme}
         onSendMessage={handleSendMessage}

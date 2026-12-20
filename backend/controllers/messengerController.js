@@ -6,36 +6,68 @@ const { removeUploadedFile } = require('../middleware/uploadMiddleware');
 /**
  * GET /api/messenger/get-friends (protected)
  * Returns all users except the currently logged-in user, along with the latest
- * message exchanged with each friend, sorted by most recent conversation first.
+ * message and unreadCount per friend, using aggregations (no N+1 queries).
  */
 const getFriends = async (req, res) => {
   try {
-    const myId = req.myId;
+    const myObjectId = new mongoose.Types.ObjectId(req.myId);
 
-    const users = await User.find({ _id: { $ne: myId } })
-      .select('userName email image createdAt')
-      .lean();
+    const [users, lastMessageRows, unreadRows] = await Promise.all([
+      User.find({ _id: { $ne: myObjectId } })
+        .select('userName email image createdAt')
+        .lean(),
+      // Single aggregation replaces per-user Message.findOne (fixes N+1 query)
+      Message.aggregate([
+        {
+          $match: {
+            $or: [{ senderId: myObjectId }, { receiverId: myObjectId }],
+          },
+        },
+        { $sort: { createdAt: -1, _id: -1 } },
+        {
+          $group: {
+            _id: {
+              $cond: [{ $eq: ['$senderId', myObjectId] }, '$receiverId', '$senderId'],
+            },
+            lastMessage: { $first: '$$ROOT' },
+          },
+        },
+      ]),
+      // Single aggregation counts unread messages sent from each friend to me
+      Message.aggregate([
+        {
+          $match: {
+            receiverId: myObjectId,
+            status: { $ne: 'seen' },
+          },
+        },
+        {
+          $group: {
+            _id: '$senderId',
+            unreadCount: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
 
-    const friendsWithLastMessage = await Promise.all(
-      users.map(async (friend) => {
-        const lastMessage = await Message.findOne({
-          $or: [
-            { senderId: myId, receiverId: friend._id },
-            { senderId: friend._id, receiverId: myId },
-          ],
-        })
-          .sort({ createdAt: -1 })
-          .lean();
-
-        return {
-          ...friend,
-          lastMessage: lastMessage || null,
-        };
-      })
+    const lastMessageMap = new Map(
+      lastMessageRows.map((row) => [row._id.toString(), row.lastMessage])
+    );
+    const unreadMap = new Map(
+      unreadRows.map((row) => [row._id.toString(), row.unreadCount])
     );
 
+    const friendsWithMeta = users.map((friend) => {
+      const friendId = friend._id.toString();
+      return {
+        ...friend,
+        lastMessage: lastMessageMap.get(friendId) || null,
+        unreadCount: unreadMap.get(friendId) || 0,
+      };
+    });
+
     // Most recently active conversations first; friends with no messages sorted alphabetically
-    friendsWithLastMessage.sort((a, b) => {
+    friendsWithMeta.sort((a, b) => {
       const timeA = a.lastMessage?.createdAt ? new Date(a.lastMessage.createdAt).getTime() : 0;
       const timeB = b.lastMessage?.createdAt ? new Date(b.lastMessage.createdAt).getTime() : 0;
       if (timeA !== timeB) return timeB - timeA;
@@ -44,7 +76,7 @@ const getFriends = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      friends: friendsWithLastMessage,
+      friends: friendsWithMeta,
     });
   } catch (error) {
     console.error('getFriends error:', error.message);
@@ -134,8 +166,8 @@ const sendMessage = async (req, res) => {
 };
 
 /**
- * GET /api/messenger/get-message/:friendId (protected)
- * Fetches all messages exchanged between the logged-in user and friendId.
+ * GET /api/messenger/get-message/:friendId?limit=30&before=<messageId or ISO date> (protected)
+ * Fetches paginated conversation messages ordered oldest -> newest.
  */
 const getMessages = async (req, res) => {
   try {
@@ -149,18 +181,64 @@ const getMessages = async (req, res) => {
       });
     }
 
-    const messages = await Message.find({
+    const parsedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(parsedLimit)
+      ? Math.min(Math.max(parsedLimit, 1), 100)
+      : 30;
+
+    const baseConversationFilter = {
       $or: [
         { senderId: myId, receiverId: friendId },
         { senderId: friendId, receiverId: myId },
       ],
-    })
-      .sort({ createdAt: 1 })
+    };
+
+    const { before } = req.query;
+    let query = baseConversationFilter;
+
+    if (before && typeof before === 'string') {
+      if (mongoose.Types.ObjectId.isValid(before)) {
+        const cursorMsg = await Message.findById(before).select('createdAt _id').lean();
+        if (cursorMsg) {
+          query = {
+            $and: [
+              baseConversationFilter,
+              {
+                $or: [
+                  { createdAt: { $lt: cursorMsg.createdAt } },
+                  { createdAt: cursorMsg.createdAt, _id: { $lt: cursorMsg._id } },
+                ],
+              },
+            ],
+          };
+        }
+      } else {
+        const beforeDate = new Date(before);
+        if (Number.isNaN(beforeDate.getTime())) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid "before" cursor. Provide a message ID or ISO date.',
+          });
+        }
+        query = {
+          $and: [baseConversationFilter, { createdAt: { $lt: beforeDate } }],
+        };
+      }
+    }
+
+    // Fetch newest-first (limit + 1 to detect whether older pages exist), then reverse
+    const docs = await Message.find(query)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
       .lean();
+
+    const hasMore = docs.length > limit;
+    const messages = (hasMore ? docs.slice(0, limit) : docs).reverse();
 
     return res.status(200).json({
       success: true,
       messages,
+      hasMore,
     });
   } catch (error) {
     console.error('getMessages error:', error.message);

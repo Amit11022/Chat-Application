@@ -24,6 +24,9 @@ const RightSide = ({
   myInfo,
   scrollRef,
   loadingMessages,
+  loadingOlder,
+  hasMore,
+  onLoadOlder,
   sendingMessage,
   theme,
   onSendMessage,
@@ -97,6 +100,9 @@ const RightSide = ({
           myInfo={myInfo}
           scrollRef={scrollRef}
           loadingMessages={loadingMessages}
+          loadingOlder={loadingOlder}
+          hasMore={hasMore}
+          onLoadOlder={onLoadOlder}
           isTyping={isTyping}
         />
 

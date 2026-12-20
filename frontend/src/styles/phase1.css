@@ -15,19 +15,6 @@
   --error-bg: #fef2f2;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  background-color: var(--bg);
-  color: var(--text);
-  line-height: 1.5;
-}
-
 .phase1-page {
   min-height: 100vh;
   display: flex;
@@ -263,6 +250,64 @@ body {
 
 .log-broadcast {
   background: var(--broadcast-bg);
+}
+
+.log-room {
+  background: #f5f0ff;
+}
+
+.room-section {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 20px;
+  background: var(--system-bg);
+}
+
+.room-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.room-controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.room-controls input {
+  flex: 1;
+  min-width: 140px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+}
+
+.room-controls input:focus {
+  border-color: var(--primary);
+}
+
+.btn-secondary {
+  background: #e4e6eb;
+  color: #1c1e21;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #d8dadf;
+}
+
+.demo-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .log-error {

@@ -408,6 +408,28 @@ body.dark-theme {
   flex-shrink: 0;
 }
 
+.unread-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--m-primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.older-messages-indicator {
+  text-align: center;
+  font-size: 12px;
+  color: var(--m-text-muted);
+  padding: 4px 0 8px;
+}
+
 .empty-list-text {
   text-align: center;
   color: var(--m-text-muted);

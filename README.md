@@ -86,6 +86,8 @@ JWT_SECRET=replace_with_a_long_random_secret_key
 CLIENT_URL=http://localhost:5173
 ```
 
+> **Security note:** Rotate `JWT_SECRET` if `.env` was ever shared or committed. In production, host the frontend and backend on the same site/domain so browsers send the `httpOnly` `authToken` cookie on authenticated message image requests (`crossOrigin="use-credentials"`).
+
 ### Frontend (`frontend/.env`)
 
 Copy `frontend/.env.example` to `frontend/.env`:
@@ -130,24 +132,41 @@ npm run build
 | Method | Endpoint | Auth | Description |
 | ------ | -------- | ---- | ----------- |
 | `GET` | `/api/health` | Public | Server & MongoDB status check |
-| `POST` | `/api/messenger/user-register` | Public | Register user (`multipart/form-data` with `image`) |
-| `POST` | `/api/messenger/user-login` | Public | Login & set `httpOnly` JWT cookie |
+| `POST` | `/api/messenger/user-register` | Public (rate-limited: 10/15m) | Register user (`multipart/form-data` with `image`) |
+| `POST` | `/api/messenger/user-login` | Public (rate-limited: 10/15m) | Login & set `httpOnly` JWT cookie (unified `401` message) |
 | `POST` | `/api/messenger/user-logout` | Public | Clear `httpOnly` JWT cookie |
 | `GET` | `/api/messenger/me` | Protected | Restore authenticated session on refresh |
-| `GET` | `/api/messenger/get-friends` | Protected | Get all users except me with last message |
+| `GET` | `/api/messenger/get-friends` | Protected | Get all users except me with `lastMessage` and `unreadCount` (aggregated, no N+1) |
 | `POST` | `/api/messenger/send-message` | Protected | Save text, emoji, or image message |
-| `GET` | `/api/messenger/get-message/:friendId` | Protected | Fetch conversation with a friend |
+| `GET` | `/api/messenger/get-message/:friendId` | Protected | Fetch paginated conversation (`?limit=30&before=<messageId or ISO date>`) |
 | `POST` | `/api/messenger/delivered-message` | Protected | Mark received message as `delivered` |
 | `POST` | `/api/messenger/seen-message` | Protected | Mark message or conversation as `seen` |
+| `GET` | `/uploads/messages/:filename` | Protected | Serve message image only to sender or receiver |
+| `GET` | `/uploads/avatars/:filename` | Public | Serve profile avatars |
 
 ## Socket.io Events
 
+All Socket.io connections are authenticated via the `httpOnly` `authToken` JWT cookie in `io.use()`. Client-supplied sender/receiver IDs are ignored in favor of the verified `socket.userId`, and `sendMessage` verifies the message exists in MongoDB before relaying. Presence uses a `Map<userId, { userInfo, socketIds: Set }>` so multi-tab / multi-device sessions stay online until the last socket closes, and all targeted events emit to every active socket of the user (`getUser` still emits one `{ userId, socketId, userInfo }` entry per online user).
+
 | Client → Server | Server → Client | Purpose |
 | --------------- | --------------- | ------- |
-| `addUser` | `getUser` | Register online user & broadcast active list |
-| `sendMessage` | `getMessage` | Forward saved message to receiver |
-| `messageDelivered` | `messageDeliveredResponse` | Notify sender that message was delivered |
-| `seen` | `seenSuccess` | Notify sender that message(s) were seen |
-| `typing` / `stopTyping` | `typingGet` / `stopTypingGet` | Real-time typing indicator |
-| `logout` | `getUser` | Remove logged-out user from active list |
-| `disconnect` | `getUser` | Remove disconnected user from active list |
+| `addUser` | `getUser`, `messagesDelivered` | Register authenticated online user (`socket.userId`), broadcast active list, and mark queued `"unseen"` messages as `"delivered"` |
+| *(HTTP register)* | `newUser` | Emits newly registered user `{ _id, userName, email, image, createdAt, lastMessage: null }` to everyone except the new user |
+| `sendMessage` | `getMessage` | Verify message in DB for `socket.userId` & forward DB record to receiver |
+| `messageDelivered` | `messageDeliveredResponse` | Notify sender that `socket.userId` received the message |
+| `seen` | `seenSuccess` | Notify sender that `socket.userId` saw the message(s) |
+| `typing` / `stopTyping` | `typingGet` / `stopTypingGet` | Real-time typing indicator (uses `socket.userId`) |
+| `logout` | `getUser` | Remove authenticated `socket.userId` from active list |
+| `disconnect` | `getUser` | Remove disconnected socket from active list |
+
+### Demo Namespace (`/demo`, public — no auth, no DB)
+
+Visit `/socket-demo` (also linked from `/login`) to interactively test Socket.io fundamentals:
+
+| Client → Server | Server → Client | Purpose |
+| --------------- | --------------- | ------- |
+| *(connect)* | `welcome`, `onlineCount`, `userNotification` | Connection handshake, client count, join broadcast |
+| `sendDemoMessage` | `demoMessageAck`, `receiveDemoMessage` | Echo back to sender + broadcast to other tabs |
+| `joinRoom` / `leaveRoom` | `roomStatus`, `roomMessage` | Join/leave rooms & notify room members |
+| `sendRoomMessage` | `roomMessage` | Send a message only to clients in that room |
+| *(disconnect)* | `userNotification`, `onlineCount` | Notify remaining clients & update count |

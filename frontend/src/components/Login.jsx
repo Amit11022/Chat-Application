@@ -162,6 +162,9 @@ const Login = () => {
         <p className="auth-footer">
           Don&apos;t have an account? <Link to="/register">Create one</Link>
         </p>
+        <p className="auth-footer" style={{ marginTop: 8 }}>
+          <Link to="/socket-demo">Socket demo</Link>
+        </p>
       </section>
     </main>
   );

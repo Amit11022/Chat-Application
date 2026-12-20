@@ -129,6 +129,25 @@ const userRegister = async (req, res) => {
     const token = createAuthToken(newUser);
     setAuthCookie(res, token);
 
+    // Notify all other connected clients so the new user appears live in their friends list
+    const io = req.app?.get?.('io');
+    if (io) {
+      const newUserId = newUser._id.toString();
+      const newUserPayload = {
+        _id: newUserId,
+        userName: newUser.userName,
+        email: newUser.email,
+        image: newUser.image,
+        createdAt: newUser.createdAt,
+        lastMessage: null,
+      };
+      for (const clientSocket of io.sockets.sockets.values()) {
+        if (clientSocket.userId !== newUserId) {
+          clientSocket.emit('newUser', newUserPayload);
+        }
+      }
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Registration successful!',
@@ -184,11 +203,12 @@ const userLogin = async (req, res) => {
     }
 
     // Explicitly include password because it is excluded by default in the User schema
+    // Return identical 401 message for unknown email and wrong password to prevent account enumeration
     const user = await User.findOne({ email }).select('+password');
     if (!user) {
-      return res.status(404).json({
+      return res.status(401).json({
         success: false,
-        message: 'No account found with this email.',
+        message: 'Invalid email or password.',
       });
     }
 
@@ -196,7 +216,7 @@ const userLogin = async (req, res) => {
     if (!isPasswordMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Incorrect password. Please try again.',
+        message: 'Invalid email or password.',
       });
     }
 

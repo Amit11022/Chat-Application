@@ -6,6 +6,9 @@ import {
   messagesRequest,
   messagesSuccess,
   messagesFail,
+  olderMessagesRequest,
+  olderMessagesSuccess,
+  olderMessagesFail,
   sendMessageRequest,
   sendMessageSuccess,
   sendMessageFail,
@@ -27,17 +30,49 @@ export const getFriends = () => async (dispatch) => {
 };
 
 /**
- * Fetch the full conversation history with a specific friend.
+ * Fetch the latest page of conversation history with a specific friend.
  */
-export const getMessages = (friendId) => async (dispatch) => {
+export const getMessages = (friendId, limit = 30) => async (dispatch) => {
   dispatch(messagesRequest());
   try {
-    const { data } = await api.get(`/api/messenger/get-message/${friendId}`);
-    dispatch(messagesSuccess(data.messages || []));
+    const { data } = await api.get(
+      `/api/messenger/get-message/${friendId}?limit=${limit}`
+    );
+    dispatch(
+      messagesSuccess({
+        messages: data.messages || [],
+        hasMore: Boolean(data.hasMore),
+      })
+    );
   } catch (error) {
     const message =
       error.response?.data?.message || error.message || 'Failed to load messages.';
     dispatch(messagesFail(message));
+  }
+};
+
+/**
+ * Fetch an older page of messages before the given message ID or ISO timestamp.
+ */
+export const getOlderMessages = (friendId, before, limit = 30) => async (dispatch) => {
+  if (!friendId || !before) return;
+  dispatch(olderMessagesRequest());
+  try {
+    const { data } = await api.get(
+      `/api/messenger/get-message/${friendId}?limit=${limit}&before=${encodeURIComponent(
+        before
+      )}`
+    );
+    dispatch(
+      olderMessagesSuccess({
+        messages: data.messages || [],
+        hasMore: Boolean(data.hasMore),
+      })
+    );
+  } catch (error) {
+    const message =
+      error.response?.data?.message || error.message || 'Failed to load older messages.';
+    dispatch(olderMessagesFail(message));
   }
 };
 

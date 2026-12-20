@@ -68,7 +68,12 @@ const FriendInfo = ({ currentFriend, isOnline, messages = [] }) => {
                     rel="noreferrer"
                     className="shared-media-item"
                   >
-                    <img src={img.url} alt="Shared media" />
+                    {/* In production, frontend & backend should share a site (same domain) so the httpOnly cookie is sent on <img> requests */}
+                    <img
+                      src={img.url}
+                      alt="Shared media"
+                      crossOrigin="use-credentials"
+                    />
                   </a>
                 ))}
               </div>

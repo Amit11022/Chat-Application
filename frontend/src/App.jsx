@@ -6,6 +6,7 @@ import Login from './components/Login';
 import Register from './components/Register';
 import Messenger from './components/Messenger';
 import ProtectedRoute from './components/ProtectedRoute';
+import SocketDemo from './components/SocketDemo';
 import { checkAuthStatus } from './store/actions/authAction';
 
 const THEME_STORAGE_KEY = 'chat-app-theme';
@@ -66,6 +67,7 @@ function App() {
           path="/register"
           element={authenticate ? <Navigate to="/" replace /> : <Register />}
         />
+        <Route path="/socket-demo" element={<SocketDemo />} />
         <Route
           path="/"
           element={

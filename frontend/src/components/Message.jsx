@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { getImageUrl } from '../utils/auth';
 
 const getInitials = (name = '') =>
@@ -25,12 +26,52 @@ const Message = ({
   myInfo,
   scrollRef,
   loadingMessages = false,
+  loadingOlder = false,
+  hasMore = false,
+  onLoadOlder,
   isTyping = false,
 }) => {
   const friendAvatar = getImageUrl(currentFriend?.image);
+  const containerRef = useRef(null);
+  const prevScrollHeightRef = useRef(0);
+  const prevScrollTopRef = useRef(0);
+  const pendingRestoreRef = useRef(false);
+
+  const handleScroll = () => {
+    const el = containerRef.current;
+    if (!el || !hasMore || loadingOlder || loadingMessages || messages.length === 0) {
+      return;
+    }
+
+    if (el.scrollTop <= 20) {
+      prevScrollHeightRef.current = el.scrollHeight;
+      prevScrollTopRef.current = el.scrollTop;
+      pendingRestoreRef.current = true;
+      onLoadOlder?.();
+    }
+  };
+
+  // Preserve viewport scroll position when older messages are prepended above
+  useLayoutEffect(() => {
+    if (pendingRestoreRef.current && !loadingOlder && containerRef.current) {
+      const el = containerRef.current;
+      const heightDiff = el.scrollHeight - prevScrollHeightRef.current;
+      if (heightDiff > 0) {
+        el.scrollTop = heightDiff + prevScrollTopRef.current;
+      }
+      pendingRestoreRef.current = false;
+    }
+  }, [messages, loadingOlder]);
 
   return (
-    <div className="messages-container">
+    <div
+      className="messages-container"
+      ref={containerRef}
+      onScroll={handleScroll}
+    >
+      {loadingOlder && (
+        <div className="older-messages-indicator">Loading older messages...</div>
+      )}
       {loadingMessages ? (
         <div className="message-empty">
           <span>Loading messages...</span>
@@ -68,10 +109,12 @@ const Message = ({
                 )}
                 {imageUrl && (
                   <div className="message-bubble image-bubble">
+                    {/* In production, frontend & backend should share a site (same domain) so the httpOnly cookie is sent on <img> requests */}
                     <img
                       src={imageUrl}
                       alt="Shared attachment"
                       className="message-image"
+                      crossOrigin="use-credentials"
                     />
                   </div>
                 )}

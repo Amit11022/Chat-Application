@@ -29,8 +29,9 @@ const Friends = ({
   const avatarUrl = getImageUrl(friend.image);
   const lastMsg = friend.lastMessage;
 
+  const unreadCount = Number(friend.unreadCount) || 0;
   let previewText = 'Say hello!';
-  let isUnseen = false;
+  let isUnseen = unreadCount > 0;
 
   if (lastMsg) {
     const isMine = lastMsg.senderId === myId;
@@ -40,7 +41,9 @@ const Friends = ({
       ? 'Sent an image'
       : 'Say hello!';
     previewText = isMine ? `You: ${content}` : content;
-    isUnseen = !isMine && lastMsg.status !== 'seen';
+    if (!isUnseen) {
+      isUnseen = !isMine && lastMsg.status !== 'seen';
+    }
   }
 
   return (
@@ -74,7 +77,15 @@ const Friends = ({
           >
             {isTyping ? 'Typing...' : previewText}
           </span>
-          {isUnseen && !isTyping && (
+          {!isTyping && unreadCount > 0 && (
+            <span
+              className="unread-badge"
+              aria-label={`${unreadCount} unread messages`}
+            >
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+          {!isTyping && unreadCount === 0 && isUnseen && (
             <span className="unseen-dot" aria-label="Unseen message" />
           )}
         </div>
